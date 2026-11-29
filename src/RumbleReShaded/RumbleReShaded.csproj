@@ -59,6 +59,12 @@
       <HintPath>$(GamePath)\MelonLoader\Il2CppAssemblies\Il2CppRUMBLE.Runtime.dll</HintPath>
       <Private>false</Private>
     </Reference>
+    <!-- RecordingCamera derives from InitializableManager → Singleton, which lives here, so the
+         compiler needs it for the legacy-camera lookup in Main.cs. -->
+    <Reference Include="Il2CppBucketheadEntertainment.Plugins">
+      <HintPath>$(GamePath)\MelonLoader\Il2CppAssemblies\Il2CppBucketheadEntertainment.Plugins.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
     <!-- Structure derives from PooledMonoBehaviour → MonoBehaviourPun, so the
          compiler needs Photon even though we never touch networking ourselves. -->
     <Reference Include="Il2CppPhotonUnityNetworking">

@@ -10,7 +10,7 @@ using UnityEngine.Experimental.Rendering;
 using UnityEngine.Rendering;
 using UnityEngine.Rendering.Universal;
 using UnityEngine.Rendering.RenderGraphModule;
-using Il2CppInterop.Runtime;
+using Il2CppRUMBLE.Utilities;
 using Il2CppInterop.Runtime.Injection;
 using RGUtils = UnityEngine.Rendering.RenderGraphModule.Util.RenderGraphUtils;
 
@@ -98,7 +98,7 @@ namespace RumbleReShaded
             interDesc.format = GraphicsFormat.R16G16B16A16_SFloat;
             interDesc.name = "RRS_Inter";
 
-            if (!RumbleReShadedMod.passDiagLogged)
+            if (Logger.Debugging && !RumbleReShadedMod.passDiagLogged)
             {
                 RumbleReShadedMod.passDiagLogged = true;
                 Logger.Debug($"[diag] RRSRenderPass: activeColor {desc.width}x{desc.height} dim={desc.dimension} " +
@@ -268,6 +268,12 @@ namespace RumbleReShaded
 
         public override void OnSceneWasInitialized(int buildIndex, string sceneName)
         {
+            // Before the retry gate below returns: a new scene brings its own RecordingCamera and its
+            // own cameras, so both the cached legacy camera and what has been explained go stale.
+            legacyCameraResolved = false;
+            legacyCamera = null;
+            camerasLogged.Clear();
+
             if (!RenderFailed || renderFailureCount >= MaxRenderAttempts) return;
 
             RenderFailed = false;
@@ -563,22 +569,61 @@ namespace RumbleReShaded
         // runtime, say), any base game camera drawing to the screen. It can't be just MainCamera:
         // that is 'Headset', and the window may show one drawn over it, as the recording camera
         // and mods' desktop cameras are. A connected headset's window mirrors the eyes instead.
+        // RUMBLE 0.6 moved the legacy recording camera to a render texture shown on a canvas. It is
+        // the one render-to-texture camera we DO want: it is what the desktop window and a recording
+        // show, and skipping it left both unshaded with Legacy Cam on (reported 2026-11-28). Every
+        // other camera drawing into a texture is a preview and must be left alone.
+        //
+        // Resolved once per scene, not per frame - FindObjectOfType is not cheap - and never allowed
+        // to throw, because this is reached from the render callback.
+        private static Camera legacyCamera;
+        private static bool legacyCameraResolved;
+
+        private static Camera LegacyCamera()
+        {
+            if (legacyCameraResolved) return legacyCamera;
+            legacyCameraResolved = true;
+            try
+            {
+                RecordingCamera recording = UnityEngine.Object.FindObjectOfType<RecordingCamera>();
+                legacyCamera = recording != null ? recording.LegacyCamera : null;
+            }
+            catch (Exception e)
+            {
+                Logger.Debug($"[diag] the legacy recording camera could not be read ({e.GetType().Name}: " +
+                    $"{e.Message}); its view will not be shaded.");
+            }
+            return legacyCamera;
+        }
+
+        // The camera whose image reaches a person: the stereo one in a headset, the legacy recording
+        // camera, or - with no headset - any base game camera drawing to the screen.
+        //
+        // It cannot be just MainCamera: that is 'Headset', and the window may show a camera drawn over
+        // it, as the recording camera and mods' desktop cameras are.
         private static bool IsTheView(Camera cam)
         {
+            if (cam == LegacyCamera()) return true;
+            if (cam.targetTexture != null) return false;
             if (cam.stereoEnabled) return true;
             if (UnityEngine.XR.XRSettings.isDeviceActive || cam.cameraType != CameraType.Game) return false;
             UniversalAdditionalCameraData data = cam.GetComponent<UniversalAdditionalCameraData>();
             return data != null && data.renderType == CameraRenderType.Base;
         }
 
-        private static readonly HashSet<string> flatscreenCamerasLogged = new HashSet<string>();
+        private static readonly HashSet<string> camerasLogged = new HashSet<string>();
 
-        // Flatscreen is young, so say once per camera what each looks like, for reports of it not working.
-        private static void LogFlatscreenCamera(Camera cam)
+        // Say once per camera what it looks like and whether we shade it. Every camera, with or
+        // without a headset: the old line skipped stereo and headset sessions, which is exactly when
+        // the legacy camera is the only unshaded view - so the one case that needed explaining
+        // logged nothing.
+        private static void LogCamera(Camera cam)
         {
-            if (cam.stereoEnabled || UnityEngine.XR.XRSettings.isDeviceActive || !flatscreenCamerasLogged.Add(cam.name)) return;
-            Logger.Debug($"[diag] Flatscreen camera '{cam.name}': tag={cam.tag}, type={cam.cameraType}, depth={cam.depth}, " +
-                $"targetTexture={cam.targetTexture != null}, isTheView={cam.targetTexture == null && IsTheView(cam)}.");
+            // Before the once-per-camera bookkeeping, not after: see Logger.Debugging.
+            if (!Logger.Debugging || !camerasLogged.Add(cam.name)) return;
+            Logger.Debug($"[diag] Camera '{cam.name}': tag={cam.tag}, type={cam.cameraType}, depth={cam.depth}, " +
+                $"stereo={cam.stereoEnabled}, targetTexture={cam.targetTexture != null}, " +
+                $"legacy={cam == LegacyCamera()}, shaded={IsTheView(cam)}.");
         }
 
         private static void BeginCameraRendering(Camera cam)
@@ -586,8 +631,8 @@ namespace RumbleReShaded
             // Camera filter first, so the position we remember for the debug button is
             // the VR camera's and not some off-screen render-to-texture camera's.
             if (cam == null) return;
-            LogFlatscreenCamera(cam);
-            if (cam.targetTexture != null || !IsTheView(cam)) return;
+            LogCamera(cam);
+            if (!IsTheView(cam)) return;
             lastCameraPos = cam.transform.position;
 
             if (masterEnabled == null || !masterEnabled.Value) return;
@@ -630,7 +675,7 @@ namespace RumbleReShaded
 
             renderer.EnqueuePass(pass);
 
-            if (!enqueueDiagLogged)
+            if (Logger.Debugging && !enqueueDiagLogged)
             {
                 enqueueDiagLogged = true;
                 Logger.Debug($"[diag] EnqueuePass on '{cam.name}' (stereo={cam.stereoEnabled}, XR={UnityEngine.XR.XRSettings.enabled}). " +

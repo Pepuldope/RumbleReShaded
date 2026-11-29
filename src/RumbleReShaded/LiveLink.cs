@@ -41,6 +41,9 @@ namespace RumbleReShaded
         }
 
         /// <summary>Each frame: follows the setting, then applies what arrived.</summary>
+        // How many live-link messages one frame will apply. See the loop below.
+        private const int MessagesPerFrame = 32;
+
         public static void Update()
         {
             if (setting == null) return;
@@ -51,7 +54,13 @@ namespace RumbleReShaded
             }
             if (server == null) return;
 
-            while (server.TryRead(out var line))
+            // Bounded on purpose. Draining the whole queue handed the main thread as much work as a
+            // client cared to send - and the protocol invites a message a frame ("every frame for a
+            // clock"), so a client sending faster than a frame can parse froze the game outright
+            // (2026-11-28, in VR, with a client attached). What is left waits for the next frame;
+            // nothing is lost, and since a look or a global replaces the last for its pack, the
+            // newest state still lands within a frame or two.
+            for (var i = 0; i < MessagesPerFrame && server.TryRead(out var line); i++)
             {
                 if (line == null) ReleaseAll();
                 else Handle(line);
