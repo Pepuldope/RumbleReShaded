@@ -2,6 +2,7 @@
 RUMBLE 0.6 fixes:
 - **Legacy Cam is shaded again** - 0.6 moved the legacy recording camera to a render texture, and the mod skips those, since every other one is a preview. The window and recordings drew unshaded, and in VR that camera's canvas sits over the headset view, so it looked as though shaders had stopped altogether.
 - **The live link can no longer freeze the game** - a client sending faster than a frame could apply, or one that stopped reading what it was sent, could hold the main thread. Messages are now applied a bounded number per frame and replies written off it. Nothing a client sends is lost: a look or a global replaces the last for its pack.
+- **A malformed look no longer throws** - a look whose pack was JSON `null` threw out of `OnUpdate`, and MelonLoader logged it each time one arrived. Guarded, the way `release` already was (spotted in review).
 - **Builds against 0.6's XR module** - `UnityEngine.VRModule` became `UnityEngine.XRModule`.
 - **Debug logging explains every camera** - that line used to be left out whenever a headset was active, which was the one case that needed it, and switching Debug logging on mid-session never produced it. Both fixed.
 

@@ -126,6 +126,12 @@ namespace RumbleReShaded
         private static void Apply(JsonElement look)
         {
             var pack = look.GetProperty("pack").GetString();
+            // A JSON null pack reads back as null, and the dictionary below throws on a null key.
+            // That is an ArgumentNullException, which Handle's filter does not catch, so it escaped
+            // all the way out of OnUpdate and MelonLoader logged it every time one arrived. Release
+            // guards the same way. (Spotted in review of #2.)
+            if (pack == null) return;
+
             if (!held.TryGetValue(pack, out var mine))
             {
                 var made = RRS.Override(ModId, pack);
