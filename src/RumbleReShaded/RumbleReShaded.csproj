@@ -37,8 +37,8 @@
       <HintPath>$(GamePath)\MelonLoader\Il2CppAssemblies\UnityEngine.AssetBundleModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
-    <Reference Include="UnityEngine.VRModule">
-      <HintPath>$(GamePath)\MelonLoader\Il2CppAssemblies\UnityEngine.VRModule.dll</HintPath>
+    <Reference Include="UnityEngine.XRModule">
+      <HintPath>$(GamePath)\MelonLoader\Il2CppAssemblies\UnityEngine.XRModule.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <Reference Include="Unity.RenderPipelines.Core.Runtime">
@@ -57,6 +57,12 @@
          (Hooks.cs) — Structure.OnPhysicsStateChanged and friends. -->
     <Reference Include="Il2CppRUMBLE.Runtime">
       <HintPath>$(GamePath)\MelonLoader\Il2CppAssemblies\Il2CppRUMBLE.Runtime.dll</HintPath>
+      <Private>false</Private>
+    </Reference>
+    <!-- RecordingCamera derives from InitializableManager → Singleton, which lives here, so the
+         compiler needs it for the legacy-camera lookup in Main.cs. -->
+    <Reference Include="Il2CppBucketheadEntertainment.Plugins">
+      <HintPath>$(GamePath)\MelonLoader\Il2CppAssemblies\Il2CppBucketheadEntertainment.Plugins.dll</HintPath>
       <Private>false</Private>
     </Reference>
     <!-- Structure derives from PooledMonoBehaviour → MonoBehaviourPun, so the
