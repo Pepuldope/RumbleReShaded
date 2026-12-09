@@ -41,7 +41,7 @@ namespace RumbleReShaded
             Shader.SetGlobalMatrix("_RRS_eyeInvProjection1", rightProjection.inverse);
             Shader.SetGlobalFloat("_RRS_eyes", 1f);
 
-            if (!logged)
+            if (Logger.Debugging && !logged)
             {
                 logged = true;
                 // For reports of things sitting at the wrong depth: a headset's eyes are about 0.06 m apart.

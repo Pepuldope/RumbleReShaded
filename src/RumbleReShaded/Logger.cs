@@ -26,6 +26,14 @@ namespace RumbleReShaded
 
         public static MelonLogger.Instance Melon { get; set; }
 
+        /// <summary>
+        /// Whether Debug lines are being written. Test this BEFORE spending a "once only" flag on
+        /// one: setting the flag while the log is quiet consumes that line's only chance, so
+        /// switching "Debug logging" on mid-session would never produce it - which is exactly what
+        /// the README asks someone to do before reporting a problem.
+        /// </summary>
+        public static bool Debugging => Level <= LogLevel.Debug;
+
         public static void Debug(string message) => Write(LogLevel.Debug, message);
 
         public static void Info(string message) => Write(LogLevel.Info, message);

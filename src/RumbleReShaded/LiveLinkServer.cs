@@ -25,8 +25,27 @@ namespace RumbleReShaded
         private const int LongestLineBytes = 1 << 20;
         private const int HandshakeMilliseconds = 2000;
 
+        // A write that cannot finish must not hold the Unity main thread, which is where Send is
+        // called from: this turns a client that has stopped reading into an IOException rather than
+        // a hang. Generous, because a healthy client on loopback answers in microseconds.
+        private const int SendMilliseconds = 1000;
+
+        // The reader takes lines faster than a frame can apply them, so the queue needs a ceiling or
+        // a flooding client grows it without limit. Oldest goes first: a look or a global replaces
+        // the last for its pack, so the newest state is the state worth keeping.
+        private const int MaxQueuedMessages = 256;
+
+        // Replies waiting for the writer thread. Small: only a hello is ever answered, and a client
+        // that has not read the last one will not read a hundred more.
+        private const int MaxQueuedReplies = 64;
+
+        // How long the writer waits when it has nothing to send. Short enough that a reply is not
+        // visibly late, long enough that an idle link costs nothing.
+        private const int WriterIdleMilliseconds = 5;
+
         private readonly TcpListener listener;
         private readonly ConcurrentQueue<string> incoming = new ConcurrentQueue<string>();
+        private readonly ConcurrentQueue<string> outgoing = new ConcurrentQueue<string>();
         private volatile TcpClient client;
         private volatile bool stopped;
 
@@ -44,15 +63,43 @@ namespace RumbleReShaded
         /// <summary>The next message for the main thread. A null line means the client left.</summary>
         public bool TryRead(out string line) => incoming.TryDequeue(out line);
 
-        /// <summary>Sends one line to the client, if there is one. A client that has gone is dropped by the reader.</summary>
+        /// <summary>Queues one line for the client, if there is one. A client that has gone is dropped by the reader.</summary>
         public void Send(string line)
+        {
+            // Deliberately does NOT touch the socket. This is called from the Unity main thread, and
+            // a client that has stopped reading would hold it for as long as the write took: with a
+            // 1 s SendTimeout the self-test still measured a 1.00 s stall, which in VR is a freeze.
+            // The writer thread owns the socket; the worst this can now cost is a dropped reply.
+            if (client == null) return;
+
+            while (outgoing.Count >= MaxQueuedReplies) outgoing.TryDequeue(out _);
+            outgoing.Enqueue(line);
+        }
+
+        // One per accepted client, so nothing on the main thread ever waits on the network. Ends when
+        // the client is replaced or the server stops; a write that fails closes the socket, which
+        // makes the reader's own Read throw and hands this client's packs back.
+        private void Write(TcpClient target)
         {
             try
             {
-                var bytes = Encoding.UTF8.GetBytes(line + "\n");
-                client?.GetStream().Write(bytes, 0, bytes.Length);
+                var stream = target.GetStream();
+                while (!stopped && client == target)
+                {
+                    if (!outgoing.TryDequeue(out var line))
+                    {
+                        Thread.Sleep(WriterIdleMilliseconds);
+                        continue;
+                    }
+
+                    var bytes = Encoding.UTF8.GetBytes(line + "\n");
+                    stream.Write(bytes, 0, bytes.Length);
+                }
             }
-            catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException) { }
+            catch (Exception e) when (e is IOException or ObjectDisposedException or InvalidOperationException or SocketException)
+            {
+                try { target.Close(); } catch { }
+            }
         }
 
         private void Listen()
@@ -77,6 +124,7 @@ namespace RumbleReShaded
         {
             accepted.NoDelay = true;
             accepted.ReceiveTimeout = HandshakeMilliseconds;
+            accepted.SendTimeout = SendMilliseconds;
             var stream = accepted.GetStream();
             var line = new MemoryStream();
             var buffer = new byte[8192];
@@ -97,8 +145,12 @@ namespace RumbleReShaded
                         if (!IsHello(text)) return;
                         greeted = true;
                         accepted.ReceiveTimeout = 0;
+                        // Anything queued for a client that has gone is not this one's business.
+                        while (outgoing.TryDequeue(out _)) { }
                         client = accepted;
+                        new Thread(() => Write(accepted)) { IsBackground = true, Name = "RRS live link writer" }.Start();
                     }
+                    while (incoming.Count >= MaxQueuedMessages) incoming.TryDequeue(out _);
                     incoming.Enqueue(text);
                 }
                 if (line.Length > LongestLineBytes) return;

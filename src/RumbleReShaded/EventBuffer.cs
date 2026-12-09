@@ -166,7 +166,7 @@ namespace RumbleReShaded
             Shader.SetGlobalVectorArray("_RRSEventData", dataArray);
             Shader.SetGlobalFloat("_RRSEventCount", count);
 
-            if (!pushedOnce)
+            if (Logger.Debugging && !pushedOnce)
             {
                 pushedOnce = true;
                 Logger.Debug($"[diag] Event globals pushed for the first time ({MaxEvents} slots, {count} live).");
